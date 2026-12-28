@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SakuRapi — Catatan Keuangan & Scan Struk Cepat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #f4f7fe;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(226, 232, 240, 0.8);
+        }
+
+        .scan-glow {
+            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.4), 0 8px 20px -6px rgba(16, 185, 129, 0.25);
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 999px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+
+<body class="text-slate-800 min-h-screen pb-12">
+
+    <!-- Header -->
+    <header class="bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white shadow-lg">
+        <div
+            class="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div
+                    class="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center text-2xl shadow-inner">
+                    💳
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-2xl font-extrabold tracking-tight">SakuRapi</h1>
+                        <span id="ocr-ready-badge"
+                            class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-white/20 rounded-full">
+                            Menyiapkan OCR...
+                        </span>
+                    </div>
+                    <p class="text-indigo-100 text-xs sm:text-sm">Kelola arus kas & scan struk cepat tanpa API Key</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="exportCSV()"
+                    class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                    <span>📥</span> Ekspor CSV
+                </button>
+                <button onclick="resetAllData()"
+                    class="px-3.5 py-2 rounded-xl bg-rose-500/80 hover:bg-rose-500 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                    <span>🗑️</span> Reset
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 -mt-4 space-y-6">
+
+        <!-- Summary Cards -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+            <div class="glass-card rounded-2xl p-5 shadow-sm hover:shadow-md transition">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Saldo</span>
+                    <span
+                        class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">💰</span>
+                </div>
+                <h2 id="total-balance" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">Rp 0</h2>
+                <p class="text-xs text-slate-500 mt-1">Akumulasi pemasukan dikurangi pengeluaran</p>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 shadow-sm hover:shadow-md transition">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Pemasukan</span>
+                    <span
+                        class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg">📈</span>
+                </div>
+                <h2 id="total-income" class="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-2">Rp 0</h2>
+                <p id="income-count" class="text-xs text-slate-500 mt-1">0 transaksi masuk</p>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 shadow-sm hover:shadow-md transition">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Pengeluaran</span>
+                    <span
+                        class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-lg">📉</span>
+                </div>
+                <h2 id="total-expense" class="text-2xl sm:text-3xl font-extrabold text-rose-600 mt-2">Rp 0</h2>
+                <p id="expense-count" class="text-xs text-slate-500 mt-1">0 transaksi keluar</p>
+            </div>
+        </section>
+
+        <!-- Grid Utama -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Kolom Kiri -->
+            <div class="lg:col-span-5 space-y-6">
+
+                <!-- Form + OCR Scanner -->
+                <div id="form-card" class="glass-card rounded-2xl p-6 shadow-sm transition-all">
+                    <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <span>✨</span> Catat Transaksi
+                    </h3>
+
+                    <div id="dropzone" onclick="document.getElementById('receipt-input').click()"
+                        class="mb-4 border-2 border-dashed border-indigo-200 hover:border-indigo-400 bg-indigo-50/50 hover:bg-indigo-50 rounded-2xl p-4 text-center cursor-pointer transition group">
+                        <input type="file" id="receipt-input" accept="image/*" class="hidden"
+                            onchange="handleImageFile(this.files[0])" />
+
+                        <div id="scan-idle">
+                            <div
+                                class="w-10 h-10 mx-auto mb-2 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-xl group-hover:scale-110 transition">
+                                📷
+                            </div>
+                            <p class="text-xs sm:text-sm font-bold text-indigo-900">Scan Struk / Screenshot Bukti TF</p>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Klik untuk pilih gambar, seret file, atau tekan
+                                <kbd
+                                    class="px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-bold">Ctrl+V</kbd>
+                            </p>
+                        </div>
+
+                        <div id="scan-loading" class="hidden py-2">
+                            <div
+                                class="w-8 h-8 mx-auto mb-2 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin">
+                            </div>
+                            <p id="scan-progress-text" class="text-xs font-bold text-indigo-700">Memproses gambar...</p>
+                        </div>
+
+                        <div id="scan-preview" class="hidden flex items-center gap-3 text-left">
+                            <img id="preview-img" src="" alt="Preview"
+                                class="w-14 h-14 object-cover rounded-xl border border-indigo-200 flex-shrink-0" />
+                            <div class="min-w-0 flex-1">
+                                <p id="scan-result-msg" class="text-xs font-bold text-emerald-700">✅ Gambar selesai
+                                    dibaca!</p>
+                                <p class="text-[11px] text-slate-500 truncate">Cek kembali nominal & keterangan di
+                                    bawah.</p>
+                            </div>
+                            <span
+                                class="text-xs font-semibold text-indigo-600 hover:underline flex-shrink-0">Ganti</span>
+                        </div>
+                    </div>
+
+                    <details id="ocr-debug-box"
+                        class="hidden mb-4 text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                        <summary class="cursor-pointer font-semibold text-slate-600">Lihat teks mentah yang terbaca
+                        </summary>
+                        <pre id="ocr-raw-text"
+                            class="mt-2 text-[11px] text-slate-500 whitespace-pre-wrap max-h-28 overflow-y-auto font-mono"></pre>
+                    </details>
+
+                    <form id="transaction-form" class="space-y-4">
+                        <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+                            <button type="button" id="btn-expense" onclick="setType('expense')"
+                                class="py-2.5 rounded-lg text-sm font-bold transition shadow-sm bg-white text-rose-600">
+                                Pengeluaran
+                            </button>
+                            <button type="button" id="btn-income" onclick="setType('income')"
+                                class="py-2.5 rounded-lg text-sm font-bold transition text-slate-500 hover:text-slate-700">
+                                Pemasukan
+                            </button>
+                        </div>
+                        <input type="hidden" id="type" value="expense" />
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Nominal (Rp)</label>
+                            <input type="number" id="amount" required min="1" placeholder="Contoh: 50000"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-semibold" />
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Kategori</label>
+                                <select id="category"
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white">
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal</label>
+                                <input type="date" id="date" required
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white" />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Keterangan</label>
+                            <input type="text" id="note" required placeholder="Contoh: Makan siang nasi padang"
+                                class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm" />
+                        </div>
+
+                        <button type="submit"
+                            class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold text-sm shadow-md shadow-indigo-200 transition">
+                            + Simpan Transaksi
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Target Batas Pengeluaran -->
+                <div class="glass-card rounded-2xl p-6 shadow-sm">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                            <span>🎯</span> Batas Pengeluaran
+                        </h3>
+                        <button onclick="editBudget()" class="text-xs font-semibold text-indigo-600 hover:underline">
+                            Ubah Target
+                        </button>
+                    </div>
+
+                    <div class="flex justify-between text-xs font-semibold text-slate-600 mb-1.5">
+                        <span id="budget-used-text">Terpakai: Rp 0</span>
+                        <span id="budget-limit-text">Batas: Rp 3.000.000</span>
+                    </div>
+
+                    <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                        <div id="budget-bar" class="h-full bg-indigo-600 rounded-full transition-all duration-500"
+                            style="width: 0%"></div>
+                    </div>
+                    <p id="budget-status" class="text-xs text-slate-500 mt-2">Pengeluaran masih aman terkendali.</p>
+                </div>
+            </div>
+
+            <!-- Kolom Kanan -->
+            <div class="lg:col-span-7 space-y-6">
+
+                <!-- Grafik Pengeluaran -->
+                <div class="glass-card rounded-2xl p-6 shadow-sm">
+                    <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <span>📊</span> Distribusi Pengeluaran
+                    </h3>
+                    <div id="chart-container" class="flex flex-col sm:flex-row items-center gap-6">
+                        <div id="donut-chart" class="relative w-44 h-44 flex-shrink-0 flex items-center justify-center">
+                        </div>
+                        <div id="chart-legend" class="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm"></div>
+                    </div>
+                </div>
+
+                <!-- Riwayat Transaksi -->
+                <div class="glass-card rounded-2xl p-6 shadow-sm">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                        <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <span>🧾</span> Riwayat Transaksi
+                        </h3>
+
+                        <div class="flex items-center gap-2">
+                            <input type="text" id="search-input" oninput="render()" placeholder="Cari..."
+                                class="w-36 sm:w-44 px-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                            <select id="filter-type" onchange="render()"
+                                class="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                <option value="all">Semua</option>
+                                <option value="income">Pemasukan</option>
+                                <option value="expense">Pengeluaran</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="transaction-list" class="space-y-2.5 max-h-[420px] overflow-y-auto pr-1"></div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const CATEGORIES = {
+            expense: [
+                { id: 'makanan', label: 'Makanan & Minuman', icon: '🍔', color: '#f43f5e' },
+                { id: 'transport', label: 'Transportasi', icon: '🛵', color: '#f97316' },
+                { id: 'belanja', label: 'Belanja', icon: '🛍️', color: '#a855f7' },
+                { id: 'tagihan', label: 'Tagihan & Utilitas', icon: '⚡', color: '#3b82f6' },
+                { id: 'hiburan', label: 'Hiburan', icon: '🎬', color: '#ec4899' },
+                { id: 'lainnya_out', label: 'Lainnya', icon: '📦', color: '#64748b' }
+            ],
+            income: [
+                { id: 'gaji', label: 'Gaji', icon: '💼', color: '#10b981' },
+                { id: 'bonus', label: 'Bonus / Freelance', icon: '✨', color: '#14b8a6' },
+                { id: 'investasi', label: 'Investasi', icon: '📈', color: '#06b6d4' },
+                { id: 'lainnya_in', label: 'Lainnya', icon: '🎁', color: '#6366f1' }
+            ]
+        };
+
+        const SAMPLE_DATA = [
+            { id: 1, type: 'income', amount: 6500000, category: 'gaji', date: getTodayOffset(-5), note: 'Gaji Bulanan' },
+            { id: 2, type: 'expense', amount: 45000, category: 'makanan', date: getTodayOffset(-3), note: 'Kopi & Sarapan' },
+            { id: 3, type: 'expense', amount: 150000, category: 'transport', date: getTodayOffset(-2), note: 'Isi Bensin & Tol' },
+            { id: 4, type: 'expense', amount: 320000, category: 'tagihan', date: getTodayOffset(-1), note: 'Tagihan Internet WiFi' },
+            { id: 5, type: 'expense', amount: 225000, category: 'belanja', date: getTodayOffset(0), note: 'Kebutuhan Bulanan' }
+        ];
+
+        function getTodayOffset(days) {
+            const d = new Date();
+            d.setDate(d.getDate() + days);
+            return d.toISOString().split('T')[0];
+        }
+
+        let transactions = JSON.parse(localStorage.getItem('sakurapi_tx'));
+        if (!transactions) {
+            transactions = SAMPLE_DATA;
+            localStorage.setItem('sakurapi_tx', JSON.stringify(transactions));
+        }
+        let monthlyBudget = Number(localStorage.getItem('sakurapi_budget')) || 3000000;
+
+        document.getElementById('date').value = getTodayOffset(0);
+        setType('expense');
+
+        // ==========================================
+        // PERSISTENT OCR WORKER (CEPAT & GRATIS)
+        // ==========================================
+        let ocrWorkerPromise = null;
+        let onOcrProgress = null;
+
+        function getOcrWorker() {
+            if (!ocrWorkerPromise) {
+                const badge = document.getElementById('ocr-ready-badge');
+                ocrWorkerPromise = Tesseract.createWorker('eng', 1, {
+                    logger: (m) => {
+                        if (onOcrProgress) onOcrProgress(m);
+                    }
+                }).then((worker) => {
+                    badge.textContent = '⚡ OCR Siap';
+                    badge.className = 'px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-400/30 border border-emerald-200/40 rounded-full';
+                    return worker;
+                }).catch((err) => {
+                    ocrWorkerPromise = null;
+                    badge.textContent = 'OCR Offline';
+                    throw err;
+                });
+            }
+            return ocrWorkerPromise;
+        }
+
+        // Siapkan mesin OCR otomatis di background saat halaman dibuka
+        window.addEventListener('load', () => {
+            setTimeout(() => { getOcrWorker().catch(() => { }); }, 500);
+        });
+
+        const dropzone = document.getElementById('dropzone');
+        dropzone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropzone.classList.add('border-indigo-500', 'bg-indigo-100/60');
+        });
+        dropzone.addEventListener('dragleave', () => {
+            dropzone.classList.remove('border-indigo-500', 'bg-indigo-100/60');
+        });
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('border-indigo-500', 'bg-indigo-100/60');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                handleImageFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        window.addEventListener('paste', (e) => {
+            const items = e.clipboardData?.items;
+            if (!items) return;
+            for (const item of items) {
+                if (item.type.startsWith('image/')) {
+                    const file = item.getAsFile();
+                    if (file) handleImageFile(file);
+                    break;
+                }
+            }
+        });
+
+        // Resize optimal (max 900px) + kontras agar super cepat & tajam
+        function preprocessImage(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const maxDim = 900;
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > maxDim || height > maxDim) {
+                            if (width > height) {
+                                height = Math.round((height * maxDim) / width);
+                                width = maxDim;
+                            } else {
+                                width = Math.round((width * maxDim) / height);
+                                height = maxDim;
+                            }
+                        } else if (width < 500) {
+                            const scale = 600 / width;
+                            width = 600;
+                            height = Math.round(height * scale);
+                        }
+
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.filter = 'grayscale(100%) contrast(130%)';
+                        ctx.drawImage(img, 0, 0, width, height);
+
+                        resolve({
+                            previewUrl: ev.target.result,
+                            ocrDataUrl: canvas.toDataURL('image/jpeg', 0.85)
+                        });
+                    };
+                    img.onerror = reject;
+                    img.src = ev.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function setScanState(state, previewUrl = '', message = '') {
+            document.getElementById('scan-idle').classList.add('hidden');
+            document.getElementById('scan-loading').classList.add('hidden');
+            document.getElementById('scan-preview').classList.add('hidden');
+
+            if (state === 'idle') document.getElementById('scan-idle').classList.remove('hidden');
+            if (state === 'loading') document.getElementById('scan-loading').classList.remove('hidden');
+            if (state === 'preview') {
+                document.getElementById('scan-preview').classList.remove('hidden');
+                document.getElementById('preview-img').src = previewUrl;
+                document.getElementById('scan-result-msg').textContent = message;
+            }
+        }
+
+        function extractMoneyFromLine(line) {
+            const cleaned = line
+                .replace(/\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/g, ' ')
+                .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, ' ');
+
+            const matches = cleaned.match(/(?:rp\.?|idr)?\s*\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?|\d{4,8}/gi);
+            if (!matches) return [];
+
+            const values = [];
+            for (let raw of matches) {
+                let s = raw.replace(/rp\.?|idr|\s/gi, '');
+                s = s.replace(/[.,]00$/, '');
+                const num = Number(s.replace(/[.,]/g, ''));
+                if (num >= 500 && num <= 500000000) {
+                    values.push(num);
+                }
+            }
+            return values;
+        }
+
+        function parseIndonesianReceipt(text) {
+            const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+            const lowerAll = text.toLowerCase();
+
+            const isIncome = /(transfer masuk|dana masuk|uang masuk|berhasil menerima|gaji|kredit masuk)/i.test(lowerAll);
+            const type = isIncome ? 'income' : 'expense';
+
+            let amount = 0;
+            const priorityPatterns = [
+                /(grand\s*total|total\s*bayar|total\s*belanja|total\s*transaksi|total\s*tagihan|total\s*pembayaran)/i,
+                /(jumlah\s*transfer|nominal\s*transfer|total\s*transfer|nominal|jumlah\s*bayar)/i,
+                /\btotal\b/i
+            ];
+            const ignorePattern = /(kembali|kembalian|tunai|cash|sub\s*total|subtotal|diskon|hemat|ppn|pajak|saldo|no\.?\s*rek|rekening|referensi|ref|id\s*transaksi)/i;
+
+            for (const pat of priorityPatterns) {
+                for (let i = lines.length - 1; i >= 0; i--) {
+                    const line = lines[i];
+                    if (pat.test(line) && !ignorePattern.test(line)) {
+                        let nums = extractMoneyFromLine(line);
+                        if (nums.length === 0 && lines[i + 1]) {
+                            nums = extractMoneyFromLine(lines[i + 1]);
+                        }
+                        if (nums.length > 0) {
+                            amount = Math.max(...nums);
+                            break;
+                        }
+                    }
+                }
+                if (amount > 0) break;
+            }
+
+            if (amount === 0) {
+                const rpMatches = text.match(/(?:rp\.?|idr)\s*\d[\d.,]*/gi) || [];
+                const candidates = rpMatches.flatMap(m => extractMoneyFromLine(m));
+                if (candidates.length > 0) {
+                    amount = Math.max(...candidates);
+                } else {
+                    const allCandidates = [];
+                    for (const line of lines) {
+                        if (!ignorePattern.test(line)) {
+                            const formatted = line.match(/\b\d{1,3}(?:[.,]\d{3})+\b/g) || [];
+                            allCandidates.push(...formatted.flatMap(m => extractMoneyFromLine(m)));
+                        }
+                    }
+                    if (allCandidates.length > 0) amount = Math.max(...allCandidates);
+                }
+            }
+
+            let category = type === 'income' ? 'lainnya_in' : 'lainnya_out';
+            if (type === 'expense') {
+                if (/(kopi|coffee|cafe|resto|warung|nasi|ayam|mie|bakso|geprek|mcd|kfc|hokben|starbucks|kenangan|janji\s*jiwa|gofood|grabfood|shopeefood|makan|minum|roti|teh|boba|bakery|food)/i.test(lowerAll)) {
+                    category = 'makanan';
+                } else if (/(gojek|grab|goride|gocar|maxim|pertamina|shell|spbu|bensin|pertalite|pertamax|parkir|tol|tiket|kereta|kai|bluebird)/i.test(lowerAll)) {
+                    category = 'transport';
+                } else if (/(indomaret|alfamart|alfamidi|superindo|hypermart|transmart|shopee|tokopedia|lazada|uniqlo|mart|swalayan|minimarket|belanja)/i.test(lowerAll)) {
+                    category = 'belanja';
+                } else if (/(pln|listrik|token|pdam|wifi|indihome|biznet|telkomsel|xl|indosat|axis|pulsa|paket\s*data|bpjs|tagihan|cicilan|asuransi)/i.test(lowerAll)) {
+                    category = 'tagihan';
+                } else if (/(cinema|xxi|cgv|netflix|spotify|youtube|bioskop|game|steam|voucher|tix)/i.test(lowerAll)) {
+                    category = 'hiburan';
+                }
+            } else {
+                if (/gaji|payroll/i.test(lowerAll)) category = 'gaji';
+                else if (/bonus|freelance|fee/i.test(lowerAll)) category = 'bonus';
+            }
+
+            let note = '';
+            const brandMatch = text.match(/(Indomaret|Alfamart|Alfamidi|Superindo|McDonald'?s|KFC|HokBen|Starbucks|Kopi Kenangan|Janji Jiwa|Mixue|Pertamina|Shell|GoPay|OVO|DANA|ShopeePay|QRIS|BCA|BRI|Mandiri|BNI|BSI|SeaBank|Jago)/i);
+            if (brandMatch) {
+                const brand = brandMatch[0];
+                if (/bca|bri|mandiri|bni|bsi|seabank|jago|gopay|ovo|dana|shopeepay|qris/i.test(brand)) {
+                    note = `Transaksi ${brand.toUpperCase()}`;
+                } else {
+                    note = `Belanja di ${brand}`;
+                }
+            } else if (lines.length > 0) {
+                const firstClean = lines.find(l => l.length >= 4 && !/^\d+$/.test(l)) || 'Scan Struk';
+                note = firstClean.slice(0, 40);
+            } else {
+                note = 'Scan Struk';
+            }
+
+            let date = getTodayOffset(0);
+            const dateMatch = text.match(/\b(\d{2})[\/\-](\d{2})[\/\-](20\d{2})\b/);
+            if (dateMatch) {
+                const [, dd, mm, yyyy] = dateMatch;
+                if (Number(mm) >= 1 && Number(mm) <= 12 && Number(dd) >= 1 && Number(dd) <= 31) {
+                    date = `${yyyy}-${mm}-${dd}`;
+                }
+            }
+
+            return { type, amount, category, date, note };
+        }
+
+        async function handleImageFile(file) {
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                alert('Harap pilih file gambar (JPG, PNG, WebP).');
+                return;
+            }
+
+            setScanState('loading');
+            const progressText = document.getElementById('scan-progress-text');
+            progressText.textContent = 'Membaca gambar...';
+
+            onOcrProgress = (m) => {
+                if (m.status === 'recognizing text') {
+                    progressText.textContent = `Membaca teks... ${Math.round(m.progress * 100)}%`;
+                } else if (m.status === 'loading language traineddata') {
+                    progressText.textContent = 'Menyiapkan kamus OCR pertama kali...';
+                }
+            };
+
+            try {
+                const [{ previewUrl, ocrDataUrl }, worker] = await Promise.all([
+                    preprocessImage(file),
+                    getOcrWorker()
+                ]);
+
+                const { data: { text } } = await worker.recognize(ocrDataUrl);
+
+                document.getElementById('ocr-raw-text').textContent = text.trim() || '(Tidak ada teks terbaca)';
+                document.getElementById('ocr-debug-box').classList.remove('hidden');
+
+                const parsed = parseIndonesianReceipt(text);
+
+                setType(parsed.type);
+                if (parsed.amount > 0) {
+                    document.getElementById('amount').value = parsed.amount;
+                }
+                document.getElementById('category').value = parsed.category;
+                document.getElementById('date').value = parsed.date;
+                document.getElementById('note').value = parsed.note;
+
+                const formCard = document.getElementById('form-card');
+                formCard.classList.add('scan-glow');
+                setTimeout(() => formCard.classList.remove('scan-glow'), 2500);
+
+                const msg = parsed.amount > 0
+                    ? `✅ Terbaca: ${formatRupiah(parsed.amount)}`
+                    : '⚠️ Teks terbaca, isi nominal manual ya';
+                setScanState('preview', previewUrl, msg);
+            } catch (err) {
+                console.error(err);
+                setScanState('idle');
+                alert('Gagal memproses gambar: ' + err.message);
+            } finally {
+                onOcrProgress = null;
+                document.getElementById('receipt-input').value = '';
+            }
+        }
+
+        function formatRupiah(num) {
+            return new Intl.NumberFormat('id-ID', {
+                style: 'currency',
+                currency: 'IDR',
+                minimumFractionDigits: 0
+            }).format(num);
+        }
+
+        function getCategoryInfo(type, catId) {
+            const list = CATEGORIES[type] || [];
+            return list.find(c => c.id === catId) || { label: catId, icon: '📌', color: '#94a3b8' };
+        }
+
+        function setType(type) {
+            document.getElementById('type').value = type;
+            const btnExp = document.getElementById('btn-expense');
+            const btnInc = document.getElementById('btn-income');
+
+            if (type === 'expense') {
+                btnExp.className = 'py-2.5 rounded-lg text-sm font-bold transition shadow-sm bg-white text-rose-600';
+                btnInc.className = 'py-2.5 rounded-lg text-sm font-bold transition text-slate-500 hover:text-slate-700';
+            } else {
+                btnInc.className = 'py-2.5 rounded-lg text-sm font-bold transition shadow-sm bg-white text-emerald-600';
+                btnExp.className = 'py-2.5 rounded-lg text-sm font-bold transition text-slate-500 hover:text-slate-700';
+            }
+
+            const select = document.getElementById('category');
+            select.innerHTML = CATEGORIES[type]
+                .map(c => `<option value="${c.id}">${c.icon} ${c.label}</option>`)
+                .join('');
+        }
+
+        document.getElementById('transaction-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            const type = document.getElementById('type').value;
+            const amount = Number(document.getElementById('amount').value);
+            const category = document.getElementById('category').value;
+            const date = document.getElementById('date').value;
+            const note = document.getElementById('note').value.trim();
+
+            if (amount <= 0 || !note) return;
+
+            transactions.unshift({ id: Date.now(), type, amount, category, date, note });
+            saveData();
+
+            document.getElementById('amount').value = '';
+            document.getElementById('note').value = '';
+            document.getElementById('ocr-debug-box').classList.add('hidden');
+            setScanState('idle');
+            render();
+        });
+
+        function deleteTransaction(id) {
+            transactions = transactions.filter(t => t.id !== id);
+            saveData();
+            render();
+        }
+
+        function editBudget() {
+            const input = prompt('Masukkan target batas pengeluaran bulanan (Rp):', monthlyBudget);
+            if (input !== null) {
+                const val = Number(input.replace(/[^0-9]/g, ''));
+                if (val > 0) {
+                    monthlyBudget = val;
+                    localStorage.setItem('sakurapi_budget', monthlyBudget);
+                    render();
+                }
+            }
+        }
+
+        function saveData() {
+            localStorage.setItem('sakurapi_tx', JSON.stringify(transactions));
+        }
+
+        function resetAllData() {
+            if (confirm('Hapus semua catatan transaksi dan mulai dari kosong?')) {
+                transactions = [];
+                saveData();
+                render();
+            }
+        }
+
+        function exportCSV() {
+            if (transactions.length === 0) {
+                alert('Belum ada data transaksi untuk diekspor.');
+                return;
+            }
+            const headers = ['Tanggal', 'Tipe', 'Kategori', 'Keterangan', 'Nominal'];
+            const rows = transactions.map(t => {
+                const cat = getCategoryInfo(t.type, t.category).label;
+                const tipe = t.type === 'income' ? 'Pemasukan' : 'Pengeluaran';
+                return [t.date, tipe, `"${cat}"`, `"${t.note.replace(/"/g, '""')}"`, t.amount].join(',');
+            });
+            const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+            const link = document.createElement('a');
+            link.setAttribute('href', encodeURI(csvContent));
+            link.setAttribute('download', `catatan_keuangan_${getTodayOffset(0)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function renderChart(expenseTxs, totalExpense) {
+            const donutEl = document.getElementById('donut-chart');
+            const legendEl = document.getElementById('chart-legend');
+
+            if (totalExpense === 0) {
+                donutEl.innerHTML = `
+          <div class="w-36 h-36 rounded-full border-[14px] border-slate-100 flex items-center justify-center text-center">
+            <span class="text-xs text-slate-400 font-medium">Belum ada<br>pengeluaran</span>
+          </div>`;
+                legendEl.innerHTML = `<p class="text-xs text-slate-400 col-span-2">Catat pengeluaran pertamamu untuk melihat grafik distribusi kategori.</p>`;
+                return;
+            }
+
+            const totals = {};
+            expenseTxs.forEach(t => {
+                totals[t.category] = (totals[t.category] || 0) + t.amount;
+            });
+
+            const items = Object.entries(totals)
+                .map(([catId, amount]) => ({
+                    ...getCategoryInfo('expense', catId),
+                    amount,
+                    percent: (amount / totalExpense) * 100
+                }))
+                .sort((a, b) => b.amount - a.amount);
+
+            const radius = 64;
+            const circumference = 2 * Math.PI * radius;
+            let offset = 0;
+
+            const circles = items.map(item => {
+                const dashArray = `${(item.percent / 100) * circumference} ${circumference}`;
+                const circle = `
+          <circle cx="80" cy="80" r="${radius}" fill="transparent"
+            stroke="${item.color}" stroke-width="22"
+            stroke-dasharray="${dashArray}"
+            stroke-dashoffset="${-offset}"
+            class="transition-all duration-500" />
+        `;
+                offset += (item.percent / 100) * circumference;
+                return circle;
+            }).join('');
+
+            donutEl.innerHTML = `
+        <svg viewBox="0 0 160 160" class="w-44 h-44 -rotate-90">${circles}</svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Terbesar</span>
+          <span class="text-lg font-extrabold text-slate-800">${Math.round(items[0].percent)}%</span>
+          <span class="text-[11px] text-slate-500 truncate max-w-[85px]">${items[0].icon} ${items[0].label.split(' ')[0]}</span>
+        </div>
+      `;
+
+            legendEl.innerHTML = items.map(item => `
+        <div class="flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-3 h-3 rounded-full flex-shrink-0" style="background:${item.color}"></span>
+            <span class="text-xs font-semibold text-slate-700 truncate">${item.icon} ${item.label}</span>
+          </div>
+          <div class="text-right flex-shrink-0 ml-2">
+            <div class="text-xs font-bold text-slate-800">${Math.round(item.percent)}%</div>
+            <div class="text-[10px] text-slate-400">${formatRupiah(item.amount)}</div>
+          </div>
+        </div>
+      `).join('');
+        }
+
+        function render() {
+            const incomeTxs = transactions.filter(t => t.type === 'income');
+            const expenseTxs = transactions.filter(t => t.type === 'expense');
+
+            const totalIncome = incomeTxs.reduce((sum, t) => sum + t.amount, 0);
+            const totalExpense = expenseTxs.reduce((sum, t) => sum + t.amount, 0);
+            const balance = totalIncome - totalExpense;
+
+            const balEl = document.getElementById('total-balance');
+            balEl.textContent = formatRupiah(balance);
+            balEl.className = `text-2xl sm:text-3xl font-extrabold mt-2 ${balance < 0 ? 'text-rose-600' : 'text-slate-900'}`;
+
+            document.getElementById('total-income').textContent = formatRupiah(totalIncome);
+            document.getElementById('income-count').textContent = `${incomeTxs.length} transaksi masuk`;
+
+            document.getElementById('total-expense').textContent = formatRupiah(totalExpense);
+            document.getElementById('expense-count').textContent = `${expenseTxs.length} transaksi keluar`;
+
+            const pct = Math.min(100, Math.round((totalExpense / monthlyBudget) * 100));
+            document.getElementById('budget-used-text').textContent = `Terpakai: ${formatRupiah(totalExpense)}`;
+            document.getElementById('budget-limit-text').textContent = `Batas: ${formatRupiah(monthlyBudget)}`;
+
+            const bar = document.getElementById('budget-bar');
+            const statusEl = document.getElementById('budget-status');
+            bar.style.width = `${pct}%`;
+
+            if (pct >= 100) {
+                bar.className = 'h-full bg-rose-500 rounded-full transition-all duration-500';
+                statusEl.textContent = '⚠️ Pengeluaran sudah melewati batas target!';
+                statusEl.className = 'text-xs text-rose-600 font-semibold mt-2';
+            } else if (pct >= 75) {
+                bar.className = 'h-full bg-amber-500 rounded-full transition-all duration-500';
+                statusEl.textContent = `Hati-hati, sudah memakai ${pct}% dari anggaran.`;
+                statusEl.className = 'text-xs text-amber-600 font-semibold mt-2';
+            } else {
+                bar.className = 'h-full bg-indigo-600 rounded-full transition-all duration-500';
+                statusEl.textContent = `Aman! Baru terpakai ${pct}% dari batas anggaran.`;
+                statusEl.className = 'text-xs text-slate-500 mt-2';
+            }
+
+            renderChart(expenseTxs, totalExpense);
+
+            const keyword = document.getElementById('search-input').value.toLowerCase();
+            const filterType = document.getElementById('filter-type').value;
+
+            const filtered = transactions
+                .filter(t => filterType === 'all' || t.type === filterType)
+                .filter(t => {
+                    const catLabel = getCategoryInfo(t.type, t.category).label.toLowerCase();
+                    return t.note.toLowerCase().includes(keyword) || catLabel.includes(keyword);
+                })
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            const listEl = document.getElementById('transaction-list');
+            if (filtered.length === 0) {
+                listEl.innerHTML = `
+          <div class="text-center py-10 text-slate-400">
+            <div class="text-3xl mb-2">📭</div>
+            <p class="text-sm font-medium">Tidak ada transaksi ditemukan</p>
+          </div>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(t => {
+                const cat = getCategoryInfo(t.type, t.category);
+                const isIncome = t.type === 'income';
+                return `
+          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50/80 hover:bg-slate-100/80 border border-slate-100 transition group">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center text-lg flex-shrink-0"
+                   style="background-color: ${cat.color}18">
+                ${cat.icon}
+              </div>
+              <div class="min-w-0">
+                <p class="text-sm font-bold text-slate-800 truncate">${t.note}</p>
+                <p class="text-xs text-slate-400">${cat.label} • ${t.date}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 flex-shrink-0 ml-2">
+              <span class="text-sm font-extrabold ${isIncome ? 'text-emerald-600' : 'text-rose-600'}">
+                ${isIncome ? '+' : '-'} ${formatRupiah(t.amount)}
+              </span>
+              <button onclick="deleteTransaction(${t.id})" title="Hapus"
+                class="w-7 h-7 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition opacity-70 group-hover:opacity-100">
+                ✕
+              </button>
+            </div>
+          </div>
+        `;
+            }).join('');
+        }
+
+        render();
+    </script>
+</body>
+
+</html>
